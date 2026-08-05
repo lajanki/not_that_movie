@@ -1,5 +1,6 @@
 from difflib import SequenceMatcher
 import logging
+import re
 from datetime import date
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from jobs import (
 	document_extract,
 )
 from jobs.models import ArticleData
+from jobs.constants import PlotTranslationLevel
 
 
 logger = logging.getLogger(__name__)
@@ -23,12 +25,17 @@ create_image = env_config.create_image_[ENV]
 
 BASE_URL = "https://en.wikipedia.org/api/rest_v1/page/html"
 
-async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
+async def batch_translate_and_upload(
+		batch_size: int,
+		k: int = 2,
+		plot_translation_level: PlotTranslationLevel = PlotTranslationLevel.SENTENCE
+	) -> None:
 	"""Translate a random sample of titles and store results to
 	Cloud Storage bucket.
 	Args:
 		batch_size (int): number of translations to generate
 		k (int): number of intermediary languages to use
+		plot_translation_level (constants.PlotTranslationLevel): plot translation granularity
 	"""
 	titles = utils.select_weighted_list_of_movie_names(batch_size)
 	for url_title in titles:
@@ -70,7 +77,7 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 			}
 		)
 
-		result = await generate_translation(article_data, k)
+		result = await generate_translation(article_data, k, plot_translation_level=plot_translation_level)
 
 		# Reject the result if the output does not seem English
 		if not utils.is_mostly_ascii(result.content["plot"]):
@@ -96,12 +103,18 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 			f"movies/{date.today().strftime('%Y-%m-%d')}/{title}/description.json"
 		)
 
-async def generate_translation(article_data: ArticleData, k: int, target_language: str = "en") -> ArticleData:
+async def generate_translation(
+		article_data: ArticleData,
+		k: int,
+		target_language: str = "en",
+		plot_translation_level: PlotTranslationLevel = PlotTranslationLevel.SENTENCE
+	) -> ArticleData:
 	"""Translate a Wikipedia movie article.
 	Args:
 		article_data (ArticleData): The article data to translate
 		k (int): number of intermediary languages to translate to
 		target_language (str): language code for the final output language
+		plot_translation_level (PlotTranslationLevel): plot translation granularity
 	Return:
 		The translated article data as an ArticleData object
 	"""
@@ -126,19 +139,42 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 			text = text[:5000]
 
 		if section == "plot":
-			# Each paragraph gets an independent language chain for more varied degradation
 			translated_paragraphs = []
 			for para in text.split("\n\n"):
 				if not para.strip():
 					translated_paragraphs.append(para)
 					continue
 
-				para_chain = utils.generate_language_chain(k, source_language="en", target_language=target_language)
-				logger.debug("Paragraph chain: %s", " => ".join([LANGUAGES[code] for code in para_chain]))
-				for previous, current in zip(para_chain, para_chain[1:]):
-					result = await translator.translate(para, src=previous, dest=current)
-					para = result.text
-				translated_paragraphs.append(para)
+				if plot_translation_level == PlotTranslationLevel.SENTENCE:
+					sentences = re.split(r"(?<=[.!?])\s+", para.strip())
+					translated_sentences = []
+					for sentence in sentences:
+						if not sentence.strip():
+							continue
+
+						sentence_chain = utils.generate_language_chain(
+							k,
+							source_language="en",
+							target_language=target_language
+						)
+						logger.debug("Sentence chain: %s", " => ".join([LANGUAGES[code] for code in sentence_chain]))
+
+						translated_sentence = sentence
+						for previous, current in zip(sentence_chain, sentence_chain[1:]):
+							result = await translator.translate(translated_sentence, src=previous, dest=current)
+							translated_sentence = result.text
+						translated_sentences.append(translated_sentence)
+
+					translated_paragraphs.append(" ".join(translated_sentences))
+
+				# Default to paragraph-level translation
+				else:
+					para_chain = utils.generate_language_chain(k, source_language="en", target_language=target_language)
+					logger.debug("Paragraph chain: %s", " => ".join([LANGUAGES[code] for code in para_chain]))
+					for previous, current in zip(para_chain, para_chain[1:]):
+						result = await translator.translate(para, src=previous, dest=current)
+						para = result.text
+					translated_paragraphs.append(para)
 
 			text = "\n\n".join(translated_paragraphs)
 			text = utils.flatten_entities(text)

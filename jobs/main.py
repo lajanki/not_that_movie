@@ -6,6 +6,7 @@ from jobs import (
 	generate_movie,
 	generate_person
 )
+from jobs.constants import PlotTranslationLevel
 
 
 
@@ -17,6 +18,9 @@ if __name__ == "__main__":
 						help="Number of descriptions to generate in this batch.")
 	parser.add_argument("--k", type=int, default=2,
 						help="Number of intermediary languages to translate to.")
+	parser.add_argument("--plot_translation_level", type=str, default=PlotTranslationLevel.SENTENCE.value,
+					 	choices=[level.value for level in PlotTranslationLevel],
+						help="Plot translation granularity for movies: sentence or paragraph.")
 	parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
 	args = parser.parse_args()
 
@@ -30,6 +34,7 @@ if __name__ == "__main__":
 
 
 	if args.type == "movie":
-		asyncio.run(generate_movie.batch_translate_and_upload(args.batch_size, args.k))
+		plot_translation_level = PlotTranslationLevel(args.plot_translation_level)
+		asyncio.run(generate_movie.batch_translate_and_upload(args.batch_size, args.k, plot_translation_level))
 	if args.type == "person":
 		asyncio.run(generate_person.batch_translate_and_upload(args.batch_size, args.k))
