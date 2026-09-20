@@ -93,11 +93,13 @@ async def batch_translate_and_upload(
 		res = SequenceMatcher(None, s1, s2).ratio()
 		logger.info("Plot similarity score: %.2f", res)
 
-		output_dir = Path("output") / date.today().strftime("%Y-%m-%d") / title
+		# Store the original and translated article data locally for debugging purposes.
+		output_dir = Path("output") / title
 		output_dir.mkdir(parents=True, exist_ok=True)
 		(output_dir / "original.json").write_text(article_data.model_dump_json(indent=2))
 		(output_dir / "description.json").write_text(result.model_dump_json(indent=2))
 
+		# Upload to GCS.
 		gcs_utils.upload(
 			result.model_dump_json(),
 			f"movies/{date.today().strftime('%Y-%m-%d')}/{title}/description.json"
