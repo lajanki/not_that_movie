@@ -17,7 +17,7 @@ def create_image(prompt):
 	client = OpenAI(api_key=api_key)
 
 	img = client.images.generate(
-		model="gpt-image-1-mini",
+		model="gpt-image-2.5-flare",
 		prompt=prompt,
 		n=1,
 		size="1024x1024",
