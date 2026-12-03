@@ -1,5 +1,5 @@
 service: not-that-movie
-runtime: python311
+runtime: python314
 
 instance_class: F2
 
