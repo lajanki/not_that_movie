@@ -13,7 +13,7 @@ from jobs import BASE
 
 
 logger = logging.getLogger(__name__)
-MODERATION_RESULTS_FILE = Path("temp") / f"moderation_results_{uuid4().hex}.json"
+MODERATION_RESULTS_FILE = Path("temp") / f"moderation_results_{uuid4().hex}.jsonl"
 
 def create_image(prompt):
 	"""Generate an image using OpenAI image model."""
@@ -46,7 +46,7 @@ def get_template_image(prompt):
 	# Save prompt moderation for evaluation.
 	# Use to evaluate if the prompt is safe before generating an image.
 	# Note: this requires the OPENAI_API_KEY environment variable to be set.
-	#save_prompt_moderation(prompt)
+	save_prompt_moderation(prompt)
 	logger.warning("Using default poster image")
 	with open(BASE / "img" / "default_poster.png", "rb") as f:
 		return f.read()
@@ -62,7 +62,8 @@ def save_prompt_moderation(prompt):
 			input=prompt,
 		)
 		MODERATION_RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-		with MODERATION_RESULTS_FILE.open("w", encoding="utf-8") as f:
+		with MODERATION_RESULTS_FILE.open("a", encoding="utf-8") as f:
 			json.dump({"result": moderation.results[0].model_dump(mode="json")}, f)
+			f.write("\n")
 	except OpenAIError:
 		logger.warning("Image prompt moderation failed", exc_info=True)
