@@ -42,7 +42,15 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 		title = document_extract.format_title(url_title)
 			
 		# Generate and upload a poster image
-		prompt = f"A poster to a fictional movie titled '{title}'"
+		prompt = (
+			"Create an original illustrated poster for an imaginary movie. "
+			"Use one or two playful, indirect visual clues inspired by the words or themes "
+			f"in this title: {title}\n"
+			"Invent a new composition and setting. Do not reproduce an existing poster, "
+			"recognizable characters, real people, logos, or distinctive franchise imagery. "
+			"Keep the imagery non-graphic and suitable for a general audience. "
+			"Do not include text."
+		)
 		logger.info("Image prompt: %s", prompt)
 		img_blob = gcs_utils.upload(
 			create_image(prompt),

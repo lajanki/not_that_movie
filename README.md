@@ -34,19 +34,18 @@ uv run flask --app webserver.views:app run --debug
 
 Background tasks for generating new content can be run with something like
 
-To generate a set of _2_ movie translations run:
+To generate a set of _2_ movie translations, set an OpenAI API key for prompt
+moderation and run:
  ```shell
 uv run -m jobs.main --type movie --batch_size 2
 ```
 Resulting plots are stored to the _dev_ bucket `dev_not_that_movie`.
 
-This will skip image generation (and use a template image instead)  to save OpenAI API call.
-To run with actual image generation, fetch an API key and enable stating runtime with:
+To run with actual image generation instead, enable the staging runtime:
 ```shell
 export OPENAI_API_KEY=$(gcloud secrets versions access latest --secret not-that-movie-open-ai-api-key)
 ENV=stg uv run -m jobs.main --type movie --batch_size 2
 ```
-
 
 > [!NOTE]  
 > The Google Translate API is rate limited. Each generation request includes multiple sections to translate. Therefore, is better to make several generation calls with moderate `batch_size` over a timeframe than to use a large batch size.
