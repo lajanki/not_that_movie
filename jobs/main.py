@@ -18,6 +18,8 @@ if __name__ == "__main__":
 	parser.add_argument("--k", type=int, default=2,
 						help="Number of intermediary languages to translate to.")
 	parser.add_argument("--debug", action="store_true", help="Enable debug logging.")
+	parser.add_argument("--preview", action="store_true",
+						help="Save a local preview instead of uploading to Cloud Storage.")
 	args = parser.parse_args()
 
 	if args.debug:
@@ -30,6 +32,6 @@ if __name__ == "__main__":
 
 
 	if args.type == "movie":
-		asyncio.run(generate_movie.batch_translate_and_upload(args.batch_size, args.k))
+		asyncio.run(generate_movie.batch_translate_and_upload(args.batch_size, args.k, preview=args.preview))
 	if args.type == "person":
-		asyncio.run(generate_person.batch_translate_and_upload(args.batch_size, args.k))
+		asyncio.run(generate_person.batch_translate_and_upload(args.batch_size, args.k, preview=args.preview))

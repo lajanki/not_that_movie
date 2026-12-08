@@ -6,8 +6,9 @@ from googletrans import Translator, LANGUAGES
 
 from jobs import (
 	ENV,
+	create_image as image_utils,
 	env_config,
-	gcs_utils,
+	preview as preview_utils,
 	utils,
 	document_extract,
 )
@@ -22,13 +23,17 @@ create_image = env_config.create_image_[ENV]
 
 BASE_URL = "https://en.wikipedia.org/api/rest_v1/page/html"
 
-async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
+async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool = False) -> None:
 	"""Translate a random sample of titles and store results to
 	Cloud Storage bucket.
 	Args:
 		batch_size (int): number of translations to generate
 		k (int): number of intermediary languages to use
+		preview (bool): save locally instead of uploading
 	"""
+	if not preview:
+		from jobs import gcs_utils
+
 	titles = utils.select_weighted_list_of_movie_names(batch_size)
 	for url_title in titles:
 		logger.info("##%s", url_title)
@@ -52,11 +57,20 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 			"Do not include text."
 		)
 		logger.info("Image prompt: %s", prompt)
-		img_blob = gcs_utils.upload(
-			create_image(prompt),
-			f"movies/{date.today().strftime('%Y-%m-%d')}/{title}/image.png",
-			content_type="image/png"
-		)
+		day = date.today().isoformat()
+		path = f"movies/{day}/{title}"
+		if preview:
+			directory = preview_utils.preview_directory("movies", day, title)
+			image_path = directory / "image.png"
+			image_path.write_bytes(image_utils.get_template_image(prompt))
+			image_url = image_path.as_uri()
+		else:
+			img_blob = gcs_utils.upload(
+				create_image(prompt),
+				f"{path}/image.png",
+				content_type="image/png"
+			)
+			image_url = img_blob.public_url
 		
 		# Create an ArticleData object for the translation
 		plot = document_extract.get_plot(soup)
@@ -73,14 +87,18 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 			},
 			img={
 				"prompt": prompt,
-				"url": img_blob.public_url
+				"url": image_url
 			}
 		)
 
-		result = await generate_translation(article_data, k)
+		chains = {}
+		result = await generate_translation(article_data, k, chains=chains if preview else None)
 
 		# Reject the result if the output does not seem English
-		if not utils.is_mostly_ascii(result.content["plot"]):
+		accepted = utils.is_mostly_ascii(result.content["plot"])
+		if preview:
+			preview_utils.save_preview(directory, article_data, result, chains, accepted)
+		if not accepted:
 			logger.warning("Rejected translation: output does not appear to be English.")
 			logger.info("Translated plot:\n%s", result.content["plot"])
 			continue
@@ -96,12 +114,13 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 		res = SequenceMatcher(None, s1, s2).ratio()
 		logger.info("Plot similarity score: %.2f", res)
 
-		gcs_utils.upload(
-			result.model_dump_json(),
-			f"movies/{date.today().strftime('%Y-%m-%d')}/{title}/description.json"
-		)
+		if not preview:
+			gcs_utils.upload(result.model_dump_json(), f"{path}/description.json")
 
-async def generate_translation(article_data: ArticleData, k: int, target_language: str = "en") -> ArticleData:
+async def generate_translation(
+	article_data: ArticleData, k: int, target_language: str = "en",
+	chains: dict[str, list[str]] | None = None,
+) -> ArticleData:
 	"""Translate a Wikipedia movie article.
 
 	To encourage genuinely broken "telephone game" translations:
@@ -114,6 +133,7 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 		article_data (ArticleData): The article data to translate
 		k (int): number of intermediary languages to translate to
 		target_language (str): language code for the final output language
+		chains (dict | None): optional mapping to record each section's language chain
 	Return:
 		The translated article data as an ArticleData object
 	"""
@@ -129,6 +149,8 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 	for idx, section in enumerate(sections_to_translate):
 		# Use a fresh language chain per section for more variety
 		chain = utils.generate_language_chain(k, source_language="en", target_language=target_language)
+		if chains is not None:
+			chains[section] = chain
 		language_names = " => ".join([LANGUAGES[code] for code in chain])
 		logger.info(
 			"Translating %s (%d of %d) via %s",
