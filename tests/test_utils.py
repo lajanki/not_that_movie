@@ -72,6 +72,32 @@ def test_cleanup_translation(test_string, expected):
     """
     assert utils.cleanup_translation(s) == expected
 
+def test_split_sentences():
+    """Test splitting a text block into isolated sentences."""
+    text = "One sentence. Another one! Is this a third? Yes."
+    assert utils.split_sentences(text) == [
+        "One sentence.",
+        "Another one!",
+        "Is this a third?",
+        "Yes."
+    ]
+    assert utils.split_sentences("No terminal punctuation") == ["No terminal punctuation"]
+    assert utils.split_sentences("  ") == []
+
+@pytest.mark.parametrize(
+    "test_string,expected",
+    [
+        # Lowercasing hides proper names
+        ("Jack Sparrow sails to Port Royal.", "jack sparrow sails to port royal."),
+        # Latin diacritics are stripped
+        ("Le gouverneur était déjà parti", "le gouverneur etait deja parti"),
+        # Non-Latin combining marks are kept (Thai vowel marks are essential)
+        ("กัปตัน", "กัปตัน")
+    ])
+def test_degrade_text(test_string, expected):
+    """Test lossy degradation applied between translation hops."""
+    assert utils.degrade_text(test_string) == expected
+
 def test_convert_article_data_schema():
     """Test article data schema conversion from old to new format."""
 

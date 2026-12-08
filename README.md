@@ -15,9 +15,17 @@ The project is managed with [uv](https://docs.astral.sh/uv/).
 
 
 ### Data flow
-Movie plots are pregenerated at regular intervals by translating existing plots from Wikipedia via 1-2
-intermediary languages back to English using Google Translate. Generated plots are stored to a public Cloud Storage bucket
-to be read by the frontend.
+Movie plots are pregenerated at regular intervals by translating existing plots from Wikipedia back to English
+via a chain of intermediary languages using Google Translate. To keep the results genuinely broken
+(modern neural translation is otherwise good enough to survive round trips nearly verbatim), the chain
+is stacked against the translator:
+ * intermediary languages are drawn from a curated pool of low-resource and typologically distant languages
+ * each section gets its own randomized language chain
+ * each line is translated separately and its sentences are isolated from each other,
+   denying the translator surrounding context
+ * text is lightly degraded (casing, diacritics) before every hop
+
+Generated plots are stored to a public Cloud Storage bucket to be read by the frontend.
 
 Additionally, a poster image is generated via OpenAI image model.
 
@@ -48,7 +56,9 @@ ENV=stg uv run -m jobs.main --type movie --batch_size 2
 ```
 
 > [!NOTE]  
-> The Google Translate API is rate limited. Each generation request includes multiple sections to translate. Therefore, is better to make several generation calls with moderate `batch_size` over a timeframe than to use a large batch size.
+> The Google Translate API is rate limited. Each generation request translates every line of every section
+> individually through the language chain, resulting in many API calls per movie. Therefore, it is better to make
+> several generation calls with moderate `batch_size` over a timeframe than to use a large batch size.
 
 
 ### Unit tests

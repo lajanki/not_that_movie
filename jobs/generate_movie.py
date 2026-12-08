@@ -103,6 +103,13 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 
 async def generate_translation(article_data: ArticleData, k: int, target_language: str = "en") -> ArticleData:
 	"""Translate a Wikipedia movie article.
+
+	To encourage genuinely broken "telephone game" translations:
+	 * each section gets its own randomized chain of lossy intermediary languages
+	 * each line is translated separately, with its sentences isolated from
+	   each other so the translator cannot use surrounding context
+	 * text is lightly degraded (casing, diacritics) before every hop
+
 	Args:
 		article_data (ArticleData): The article data to translate
 		k (int): number of intermediary languages to translate to
@@ -111,9 +118,6 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 		The translated article data as an ArticleData object
 	"""
 	translated_sections = {}
-	chain = utils.generate_language_chain(k, source_language="en", target_language=target_language)
-	language_names = " => ".join([LANGUAGES[code] for code in chain])
-	logger.info("Languages to use %s", language_names)
 
 	# Gather all sections to translate in a single flat dict for easier processing
 	sections_to_translate = {
@@ -123,16 +127,28 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 	sections_to_translate.update(article_data.content)
 
 	for idx, section in enumerate(sections_to_translate):
-		logger.info("Translating %s (%d of %d)", section, idx+1, len(sections_to_translate))
+		# Use a fresh language chain per section for more variety
+		chain = utils.generate_language_chain(k, source_language="en", target_language=target_language)
+		language_names = " => ".join([LANGUAGES[code] for code in chain])
+		logger.info(
+			"Translating %s (%d of %d) via %s",
+			section, idx+1, len(sections_to_translate), language_names
+		)
 
 		text = sections_to_translate[section]
 		if len(text) > 5000:
 			logger.info("%s length=%d, truncating to 5000 characters", section, len(text))
 			text = text[:5000]
-		
-		for previous, current in zip(chain, chain[1:]):
-			translated = await translator.translate(text, src=previous, dest=current)
-			text = translated.text
+
+		# Translate line by line to preserve newline based structure
+		# of the cast and infobox sections.
+		lines = []
+		for line in text.split("\n"):
+			if not line.strip():
+				lines.append(line)
+				continue
+			lines.append(await _translate_line(line, chain))
+		text = "\n".join(lines)
 
 		text = utils.cleanup_translation(text)
 		translated_sections[section] = text
@@ -148,3 +164,35 @@ async def generate_translation(article_data: ArticleData, k: int, target_languag
 	)
 
 	return translated
+
+async def _translate_line(line: str, chain: list[str]) -> str:
+	"""Translate a single line of text through a language chain.
+
+	The line is split into sentences separated by newlines so the translator
+	treats each sentence as an isolated segment without context from its
+	neighbours. The text is degraded before each hop to further encourage
+	mistranslation; a single API call per hop is kept to limit rate issues.
+	Args:
+		line (str): a single line of text (no newlines)
+		chain (list): language codes to translate through in order
+	Return:
+		The translated line with sentence separators collapsed back to spaces.
+	"""
+	text = "\n".join([utils.degrade_text(s) for s in utils.split_sentences(line)])
+	if not text.strip():
+		return line
+
+	for previous, current in zip(chain, chain[1:]):
+		translated = await translator.translate(text, src=previous, dest=current)
+		text = translated.text
+		# Degrade each sentence segment again before the next hop
+		if current != chain[-1]:
+			text = "\n".join([
+				utils.degrade_text(s) for s in text.split("\n") if s.strip()
+			])
+
+	# Reassemble the line: capitalize each output sentence and
+	# collapse the internal separators back to spaces.
+	sentences = [s.strip() for s in text.split("\n") if s.strip()]
+	sentences = [s[0].upper() + s[1:] for s in sentences]
+	return " ".join(sentences)
