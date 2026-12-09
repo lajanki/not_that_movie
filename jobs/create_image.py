@@ -42,11 +42,6 @@ def create_image(prompt):
 
 def get_template_image(prompt):
 	"""Get template image content."""
-
-	# Save prompt moderation for evaluation.
-	# Use to evaluate if the prompt is safe before generating an image.
-	# Note: this requires the OPENAI_API_KEY environment variable to be set.
-	#save_prompt_moderation(prompt)
 	logger.warning("Using default poster image")
 	with open(BASE / "img" / "default_poster.png", "rb") as f:
 		return f.read()

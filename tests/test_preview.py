@@ -177,5 +177,8 @@ def test_preview_cli_dispatch(mocker, kind):
     runpy.run_module("jobs.main", run_name="__main__")
 
     expected, other = (movie, person) if kind == "movie" else (person, movie)
-    expected.assert_awaited_once_with(3, 4, preview=True)
+    if kind == "movie":
+        expected.assert_awaited_once_with(3, 4, preview=True, moderate=False)
+    else:
+        expected.assert_awaited_once_with(3, 4, preview=True)
     other.assert_not_called()

@@ -24,13 +24,16 @@ create_image = env_config.create_image_[ENV]
 
 BASE_URL = "https://en.wikipedia.org/api/rest_v1/page/html"
 
-async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool = False) -> None:
+async def batch_translate_and_upload(
+	batch_size: int, k: int = 2, preview: bool = False, moderate: bool = False,
+) -> None:
 	"""Translate a random sample of titles and store results to
 	Cloud Storage bucket.
 	Args:
 		batch_size (int): number of translations to generate
 		k (int): number of intermediary languages to use
 		preview (bool): save locally instead of uploading
+		moderate (bool): record image prompt moderation results
 	"""
 	titles = utils.select_weighted_list_of_movie_names(batch_size)
 	for url_title in titles:
@@ -55,6 +58,8 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool 
 			"Do not include text."
 		)
 		logger.info("Image prompt: %s", prompt)
+		if moderate:
+			image_utils.save_prompt_moderation(prompt)
 		day = date.today().isoformat()
 		path = f"movies/{day}/{title}"
 		if preview:

@@ -42,11 +42,10 @@ uv run flask --app webserver.views:app run --debug
 
 Background tasks for generating new content can be run with something like
 
-To generate a set of _2_ movie translations, set an OpenAI API key for prompt
-moderation and run:
+To generate a set of _2_ movie translations, run:
  ```shell
 uv run -m jobs.main --type movie --batch_size 2
-```
+``` 
 Resulting plots are stored to the _dev_ bucket `dev_not_that_movie`.
 
 For development purposes a preview mode exists which stores the generated content, along with
@@ -55,8 +54,13 @@ additional statistics, locally:
 uv run -m jobs.main --type movie --batch_size 2 --preview
 ```
 The output is written to `temp/`.
+
 `preview.txt` contains the original and translated content, language chains used as well as 
 a numeric similarity scores for movie plots.
+
+Optionally, movie image generation moderation results can be stored separately
+with `--moderate`. Moderation results can be used to inspect why an image request
+was rejected, but does require OpenAI credentials through `OPENAI_API_KEY`.
 
 To run with actual image generation instead, enable the staging runtime:
 ```shell
