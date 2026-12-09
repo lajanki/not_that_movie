@@ -69,7 +69,6 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool 
 				"url_title": url_title
 			},
 			img={
-				"prompt": prompt,
 				"url": image_url
 			}
 		)

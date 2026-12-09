@@ -124,8 +124,8 @@ function setPersonContent() {
             updateInfobox("#person-info-table", data);
 
             // update metadata table image labels
-            $(".infobox-image-ref")[1].alt = data.img.prompt + " | Image created with OpenAI";
-            $(".infobox-image-ref")[1].title = data.img.prompt + " | Image created with OpenAI";
+            $(".infobox-image-ref")[1].alt = `Illustration inspired by ${data.metadata.original_title}`;
+            $(".infobox-image-ref")[1].title = `Illustration inspired by ${data.metadata.original_title}`;
         },
         error: function(jqXHR, textStatus, errorThrown) {
             $("#person_title").html("<h1>Something went wrong, try again</h1>");
