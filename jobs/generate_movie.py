@@ -11,6 +11,7 @@ from jobs import (
 	preview as preview_utils,
 	utils,
 	document_extract,
+	gcs_utils
 )
 from jobs.models import ArticleData
 
@@ -31,9 +32,6 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool 
 		k (int): number of intermediary languages to use
 		preview (bool): save locally instead of uploading
 	"""
-	if not preview:
-		from jobs import gcs_utils
-
 	titles = utils.select_weighted_list_of_movie_names(batch_size)
 	for url_title in titles:
 		logger.info("##%s", url_title)
@@ -86,7 +84,6 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool 
 				"url_title": url_title
 			},
 			img={
-				"prompt": prompt,
 				"url": image_url
 			}
 		)
@@ -94,24 +91,23 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool 
 		chains = {}
 		result = await generate_translation(article_data, k, chains=chains if preview else None)
 
+		# Compare at most the first 1500 characters of each plot.
+		s1 = plot[:1500]
+		s2 = result.content["plot"][:1500]
+		res = SequenceMatcher(None, s1, s2).ratio()
+
 		# Reject the result if the output does not seem English
 		accepted = utils.is_mostly_ascii(result.content["plot"])
 		if preview:
-			preview_utils.save_preview(directory, article_data, result, chains, accepted)
+			preview_utils.save_preview(directory, article_data, result, chains, accepted, plot_similarity=res)
 		if not accepted:
 			logger.warning("Rejected translation: output does not appear to be English.")
 			logger.info("Translated plot:\n%s", result.content["plot"])
 			continue
 
-		# Compute a similarity score between original and translated plot to
-		# have a rough estimate of how much the meaning changed during translation.
-		s1 = plot.split("\n")[0]
-		s2 = result.content["plot"].split("\n")[0]
-
 		logger.debug("Original plot preface:\n%s", s1)
 		logger.debug("Translated plot preface:\n%s", s2)
 
-		res = SequenceMatcher(None, s1, s2).ratio()
 		logger.info("Plot similarity score: %.2f", res)
 
 		if not preview:

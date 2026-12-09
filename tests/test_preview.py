@@ -1,6 +1,7 @@
 import json
 import runpy
 from datetime import date
+from difflib import SequenceMatcher
 from unittest.mock import Mock, patch
 
 import pytest
@@ -13,7 +14,7 @@ with patch("google.cloud.storage.Client"):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["movie", "person"])
 @pytest.mark.parametrize("accepted", [True, False])
-async def test_local_preview(mocker, tmp_path, kind, accepted):
+async def test_local_preview(mocker, tmp_path, kind, accepted, caplog):
     mocker.patch.object(preview, "PREVIEW_ROOT", tmp_path)
     upload = mocker.patch.object(gcs_utils, "upload")
     image = mocker.patch("jobs.create_image.get_template_image", return_value=b"image")
@@ -56,9 +57,43 @@ async def test_local_preview(mocker, tmp_path, kind, accepted):
     assert result["content"][field] in report
     assert f"{field}: en -> ja -> en" in report
     assert f"Status: {'accepted' if accepted else 'rejected'}" in report
+    if kind == "movie":
+        score = SequenceMatcher(None, text[:1500], result["content"][field][:1500]).ratio()
+        assert f"Plot similarity score (first 1500 characters): {score:.2f}" in report
+        if accepted:
+            assert f"Plot similarity score: {score:.2f}" in caplog.text
+    else:
+        assert "Plot similarity score" not in report
     upload.assert_not_called()
     remote_image.assert_not_called()
     image.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_movie_similarity_uses_first_1500_characters(mocker, tmp_path):
+    mocker.patch.object(preview, "PREVIEW_ROOT", tmp_path)
+    mocker.patch("jobs.create_image.get_template_image", return_value=b"image")
+    mocker.patch("jobs.utils.select_weighted_list_of_movie_names", return_value=["Example"])
+    mocker.patch("jobs.document_extract.make_soup", return_value=Mock(select=Mock(return_value=[1])))
+    mocker.patch("jobs.document_extract.format_title", return_value="Example")
+    original = "First line.\n" + "a" * 1500
+    translated = "First line.\n" + "b" * 1500
+    mocker.patch("jobs.document_extract.get_plot", return_value=original)
+    mocker.patch("jobs.document_extract.get_cast", return_value="Cast")
+    mocker.patch("jobs.document_extract.get_movie_infobox", return_value={})
+
+    async def translate(article, k, chains):
+        return article.model_copy(update={"content": {"plot": translated, "cast": "Cast"}})
+
+    mocker.patch.object(generate_movie, "generate_translation", side_effect=translate)
+    matcher = mocker.patch.object(generate_movie, "SequenceMatcher", wraps=SequenceMatcher)
+
+    await generate_movie.batch_translate_and_upload(1, k=1, preview=True)
+
+    matcher.assert_called_once_with(None, original[:1500], translated[:1500])
+    report = (tmp_path / "movies" / date.today().isoformat() / "Example" / "preview.txt").read_text(encoding="utf-8")
+    score = SequenceMatcher(None, original[:1500], translated[:1500]).ratio()
+    assert f"Plot similarity score (first 1500 characters): {score:.2f}" in report
 
 
 @pytest.mark.asyncio
@@ -87,7 +122,7 @@ async def test_normal_generation_still_uploads(mocker, tmp_path, kind):
         mocker.patch("jobs.document_extract.get_person_infobox", return_value={})
         generator = generate_person
         folder = "people"
-    mocker.patch.object(generator, "create_image", return_value=b"image")
+    image = mocker.patch.object(generator, "create_image", return_value=b"image")
 
     await generator.batch_translate_and_upload(1, k=1)
 
@@ -95,6 +130,9 @@ async def test_normal_generation_still_uploads(mocker, tmp_path, kind):
     assert upload.call_count == 2
     assert upload.call_args_list[0].args == (b"image", f"{path}/image.png")
     assert upload.call_args_list[1].args[1] == f"{path}/description.json"
+    assert json.loads(upload.call_args_list[1].args[0])["img"] == {"url": "https://example.com/image.png"}
+    image.assert_called_once()
+    assert image.call_args.args[0]
     assert list(tmp_path.iterdir()) == []
 
 

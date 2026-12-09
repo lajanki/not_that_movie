@@ -26,17 +26,22 @@ def save_preview(
 	result: ArticleData,
 	chains: dict[str, list[str]],
 	accepted: bool,
+	plot_similarity: float | None = None,
 ) -> None:
 	(directory / "description.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
 	report = [
 		f"Status: {'accepted' if accepted else 'rejected (output does not appear to be English)'}",
+	]
+	if plot_similarity is not None:
+		report.append(f"Plot similarity score (first 1500 characters): {plot_similarity:.2f}")
+	report.extend([
 		"\nLanguage chains:",
 		*(f"{section}: {' -> '.join(chain)}" for section, chain in chains.items()),
 		"\nOriginal:",
 		format_article(original),
 		"\nTranslated:",
 		format_article(result),
-	]
+	])
 	(directory / "preview.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
 	logger.info("Saved preview to %s", directory)
 

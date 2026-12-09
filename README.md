@@ -49,16 +49,14 @@ uv run -m jobs.main --type movie --batch_size 2
 ```
 Resulting plots are stored to the _dev_ bucket `dev_not_that_movie`.
 
-To preview movie or person translations without uploading anything, use:
+For development purposes a preview mode exists which stores the generated content, along with
+additional statistics, locally:
 ```shell
 uv run -m jobs.main --type movie --batch_size 2 --preview
 ```
-The output is written to `temp/movies/<date>/<title>/` (or `temp/people/<date>/<title>/`).
-`preview.txt` contains the original and translated content, language chains, and acceptance
-status; `description.json` and `image.png` mirror the normal output. Rejected translations
-are included for inspection. Preview uses the local template image, regardless of `ENV`,
-and does not require Cloud Storage or OpenAI credentials. It still uses Wikipedia and
-Google Translate over the network. Running the same title on the same day overwrites its preview.
+The output is written to `temp/`.
+`preview.txt` contains the original and translated content, language chains used as well as 
+a numeric similarity scores for movie plots.
 
 To run with actual image generation instead, enable the staging runtime:
 ```shell
