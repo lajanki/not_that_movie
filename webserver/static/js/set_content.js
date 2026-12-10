@@ -59,12 +59,16 @@ function setContent(path) {
 }
 
 /**
- * Update the poster image and key, value fields in the metadata sections.
+ * Update the infobox image and key, value fields in the metadata sections.
  * @param  {String} tableId id of the table element to modify
  * @param  {Object} data    the data to write
  */
 function updateInfobox(tableId, data) {
-    $(tableId + " img.infobox-image-ref").attr("src", data.img.url);
+    const infoboxImage = $(tableId + " img.infobox-image-ref");
+    const imageDescription = data.metadata.title;
+    infoboxImage.attr("src", data.img.url);
+    infoboxImage.attr("alt", imageDescription);
+    infoboxImage.attr("title", imageDescription);
 
     // Dynamically create a table row for each infobox item
     var tableHtml = "";
@@ -122,10 +126,6 @@ function setPersonContent() {
             $("#person-description").html(data.content.description);
             $(".loader").hide();
             updateInfobox("#person-info-table", data);
-
-            // update metadata table image labels
-            $(".infobox-image-ref")[1].alt = `Illustration inspired by ${data.metadata.original_title}`;
-            $(".infobox-image-ref")[1].title = `Illustration inspired by ${data.metadata.original_title}`;
         },
         error: function(jqXHR, textStatus, errorThrown) {
             $("#person_title").html("<h1>Something went wrong, try again</h1>");
