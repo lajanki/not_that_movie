@@ -95,7 +95,7 @@ async def test_translation_chain(mocker):
     article_data = ArticleData(
         title="A title",
         content={
-            "plot": "Meaningful description.",
+            "plot": "Meaningful description. Extra context.",
             "cast": "Tom Skellick as Jack\nNick Hardfloor as The Hammer",
         },
         infobox={
@@ -107,21 +107,32 @@ async def test_translation_chain(mocker):
     )
     await generate_movie.generate_translation(article_data, 2)
 
-    # Asserts translations calls made.
+    # Asserts translations calls made; each line is translated separately
+    # with degraded (lowercased) text and sentences isolated on their own lines.
     # Note: order matters here.
     assert mock_translate.await_args_list == [
-        mocker.call("A title", src="en", dest="fr"),
-        mocker.call("Translated content.", src="fr", dest="de"),
-        mocker.call("Translated content.", src="de", dest="en"),
-        mocker.call("key1:value1\n\nkey2:value2", src="en", dest="fr"),
-        mocker.call("Translated content.", src="fr", dest="de"),
-        mocker.call("Translated content.", src="de", dest="en"),
-        mocker.call("Meaningful description.", src="en", dest="fr"),
-        mocker.call("Translated content.", src="fr", dest="de"),
-        mocker.call("Translated content.", src="de", dest="en"),
-        mocker.call("Tom Skellick as Jack\nNick Hardfloor as The Hammer", src="en", dest="fr"),
-        mocker.call("Translated content.", src="fr", dest="de"),
-        mocker.call("Translated content.", src="de", dest="en")
+        # title
+        mocker.call("a title", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en"),
+        # infobox, line by line
+        mocker.call("key1:value1", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en"),
+        mocker.call("key2:value2", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en"),
+        # plot, sentences separated to their own lines
+        mocker.call("meaningful description.\nextra context.", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en"),
+        # cast, line by line
+        mocker.call("tom skellick as jack", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en"),
+        mocker.call("nick hardfloor as the hammer", src="en", dest="fr"),
+        mocker.call("translated content.", src="fr", dest="de"),
+        mocker.call("translated content.", src="de", dest="en")
     ]
 
 @pytest.mark.asyncio
@@ -132,11 +143,13 @@ async def test_translation_result(mocker):
 
     def translate_side_effect(text, src=None, dest=None):
         # Custom side effect to return different translations based on input text.
-        # If the text looks like the infobox (contains known keys), return a string that
-        # can be parsed back to a dict. This prevents the newline_string_to_dict helper
-        # from converting the mock translation to an empty dict.
-        if ("key1" in text and "key2" in text):
-            return Mock(text="translated_key1:Translated content.\n\ntranslated_key2:Translated content.")
+        # Infobox lines are translated individually; return strings that can be
+        # parsed back to key:value pairs. This prevents the newline_string_to_dict
+        # helper from converting the mock translation to an empty dict.
+        if "key1" in text:
+            return Mock(text="translated_key1:Translated content.")
+        if "key2" in text:
+            return Mock(text="translated_key2:Translated content.")
         return Mock(text="Translated content.")
 
     mock_translate = mocker.AsyncMock(side_effect=translate_side_effect)
@@ -166,11 +179,13 @@ async def test_translation_result(mocker):
         title="Translated content.",
         content={
             "plot": "Translated content.",
-            "cast": "Translated content."
+            # cast lines are translated individually and the line structure preserved
+            "cast": "Translated content.\nTranslated content."
         },
         infobox={
-            "translated_key1": "Translated content.",
-            "translated_key2": "Translated content."
+            # output sentences are capitalized when reassembled
+            "Translated_key1": "Translated content.",
+            "Translated_key2": "Translated content."
         },
         metadata={
             "key": "value"
@@ -201,7 +216,19 @@ def test_title_formatting(url_title, expected):
 
 def test_generate_language_chain():
     """Test language chain generation."""
-    with patch("random.choices", return_value=["fr", "de", "es"]):
+    with patch("random.sample", return_value=["ht", "lo", "yo"]):
         chain = utils.generate_language_chain(3, "se", "en")
 
-    assert chain == ["se", "fr", "de", "es", "en"]
+    assert chain == ["se", "ht", "lo", "yo", "en"]
+
+def test_generate_language_chain_uses_lossy_pool():
+    """Intermediary languages are distinct and drawn from the curated lossy pool."""
+    chain = utils.generate_language_chain(4, "en", "en")
+
+    assert chain[0] == "en"
+    assert chain[-1] == "en"
+    intermediaries = chain[1:-1]
+    assert len(intermediaries) == 4
+    assert len(set(intermediaries)) == 4
+    assert set(intermediaries) <= set(utils.LOSSY_LANGUAGES)
+    assert "en" not in intermediaries

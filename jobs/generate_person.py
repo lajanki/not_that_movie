@@ -4,9 +4,10 @@ from datetime import date
 
 from jobs import (
 	document_extract,
+	create_image as image_utils,
 	env_config,
 	generate_movie,
-	gcs_utils,
+	preview as preview_utils,
 	utils,
 	ENV,
 	BASE,
@@ -18,13 +19,17 @@ logger = logging.getLogger(__name__)
 create_image = env_config.create_image_[ENV]
 
 
-async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
+async def batch_translate_and_upload(batch_size: int, k: int = 2, preview: bool = False) -> None:
 	"""Translate a random sample of titles for person articles and store results to
 	Cloud Storage bucket.
 	Args:
 		batch_size (int): number of translations to generate
 		k (int): number of intermediary languages to use
+		preview (bool): save locally instead of uploading
 	"""
+	if not preview:
+		from jobs import gcs_utils
+
 	people_tokens = random.sample(get_people_list(), batch_size)
 	for token in people_tokens:
 		url_title = token.split(";")[1]
@@ -38,11 +43,20 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 		category = token.split(";")[0]
 		prompt = get_person_portrait_prompt(category)
 		logger.info("Image prompt: %s", prompt)
-		img_blob = gcs_utils.upload(
-			create_image(prompt),
-			f"people/{date.today().strftime('%Y-%m-%d')}/{title}/image.png",
-			content_type="image/png"
-		)
+		day = date.today().isoformat()
+		path = f"people/{day}/{title}"
+		if preview:
+			directory = preview_utils.preview_directory("people", day, title)
+			image_path = directory / "image.png"
+			image_path.write_bytes(image_utils.get_template_image(prompt))
+			image_url = image_path.as_uri()
+		else:
+			img_blob = gcs_utils.upload(
+				create_image(prompt),
+				f"{path}/image.png",
+				content_type="image/png"
+			)
+			image_url = img_blob.public_url
 
 		article_data = ArticleData(
 			title=title,
@@ -55,21 +69,22 @@ async def batch_translate_and_upload(batch_size: int, k: int = 2) -> None:
 				"url_title": url_title
 			},
 			img={
-				"prompt": prompt,
-				"url": img_blob.public_url
+				"url": image_url
 			}
 		)
 
-		result = await generate_movie.generate_translation(article_data, k)
+		chains = {}
+		result = await generate_movie.generate_translation(article_data, k, chains=chains if preview else None)
 		
-		if not utils.is_mostly_ascii(result.content["description"]):
+		accepted = utils.is_mostly_ascii(result.content["description"])
+		if preview:
+			preview_utils.save_preview(directory, article_data, result, chains, accepted)
+		if not accepted:
 			logger.warning("Rejected translation: output does not appear to be English.")
 			continue
 
-		gcs_utils.upload(
-			result.model_dump_json(),
-			f"people/{date.today().strftime('%Y-%m-%d')}/{title}/description.json"
-		)
+		if not preview:
+			gcs_utils.upload(result.model_dump_json(), f"{path}/description.json")
 
 def get_people_list() -> list[str]:
 	"""Get a list of people from people.txt."""

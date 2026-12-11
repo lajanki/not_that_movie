@@ -2,6 +2,7 @@ import json
 import logging
 import random
 import re
+import unicodedata
 
 from collections import Counter
 from googletrans import LANGUAGES
@@ -11,12 +12,25 @@ from jobs import BASE
 
 logger = logging.getLogger(__name__)
 
+# Curated pool of intermediary languages for translation chains.
+# Low-resource and typologically distant languages distort meaning far more
+# than high-resource European languages, which modern neural translation
+# round-trips almost verbatim.
+LOSSY_LANGUAGES = sorted(set([
+	"am", "ceb", "co", "eo", "eu", "gd", "ha", "haw", "hmn", "ht",
+	"ig", "ja", "jw", "ka", "kk", "km", "ku", "ky", "la", "lb",
+	"lo", "mi", "mn", "mt", "my", "ne", "ny", "pa", "si", "sm",
+	"sn", "so", "st", "su", "tg", "th", "xh", "yo", "zu",
+]) & set(LANGUAGES))
+
 
 def generate_language_chain(k, source_language, target_language):
 	"""Generate a language chain for translation.
 	 
 	Randomizes a list of k+2 language codes with the specified
-	initial and last languages.
+	initial and last languages. Intermediary languages are sampled
+	without replacement from a curated pool of low-resource and
+	typologically distant languages to maximize translation drift.
 
 	Args:
 		k (int): the number of intermediary languages to use
@@ -26,10 +40,39 @@ def generate_language_chain(k, source_language, target_language):
 		A list of language codes to use for translation in order.
 	"""
 	# Ensure none of the intermediary languages are the same as source or target language
-	available_languages = set(LANGUAGES.keys()) - {source_language, target_language}
-	languages = random.choices(list(available_languages), k=k)
-	languages = [source_language] + languages + [target_language]
-	return languages
+	available_languages = [
+		code for code in LOSSY_LANGUAGES
+		if code not in (source_language, target_language)
+	]
+	languages = random.sample(available_languages, min(k, len(available_languages)))
+	return [source_language] + languages + [target_language]
+
+def split_sentences(text):
+	"""Split a block of text into individual sentences.
+
+	Translating sentences in isolation denies the translator surrounding
+	context, making mistranslations considerably more likely.
+	"""
+	return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+
+def degrade_text(s):
+	"""Lossily degrade text before a translation hop to encourage mistranslation:
+	 * lowercase, so proper names look like regular words
+	 * strip diacritics from Latin characters, altering words in many languages
+	"""
+	s = s.lower()
+	# Drop combining marks, but only those attached to ASCII base characters;
+	# in scripts like Thai the combining marks are essential vowels.
+	chars = []
+	previous_is_ascii_letter = False
+	for char in unicodedata.normalize("NFD", s):
+		if unicodedata.combining(char):
+			if previous_is_ascii_letter:
+				continue
+		else:
+			previous_is_ascii_letter = char.isascii() and char.isalpha()
+		chars.append(char)
+	return unicodedata.normalize("NFC", "".join(chars))
 
 def dict_to_newline_string(dict_):
 	"""Convert a dictionary to a newline delimited key:value string.

@@ -15,9 +15,17 @@ The project is managed with [uv](https://docs.astral.sh/uv/).
 
 
 ### Data flow
-Movie plots are pregenerated at regular intervals by translating existing plots from Wikipedia via 1-2
-intermediary languages back to English using Google Translate. Generated plots are stored to a public Cloud Storage bucket
-to be read by the frontend.
+Movie plots are pregenerated at regular intervals by translating existing plots from Wikipedia back to English
+via a chain of intermediary languages using Google Translate. To keep the results genuinely broken
+(modern neural translation is otherwise good enough to survive round trips nearly verbatim), the chain
+is stacked against the translator:
+ * intermediary languages are drawn from a curated pool of low-resource and typologically distant languages
+ * each section gets its own randomized language chain
+ * each line is translated separately and its sentences are isolated from each other,
+   denying the translator surrounding context
+ * text is lightly degraded (casing, diacritics) before every hop
+
+Generated plots are stored to a public Cloud Storage bucket to be read by the frontend.
 
 Additionally, a poster image is generated via OpenAI image model.
 
@@ -34,12 +42,25 @@ uv run flask --app webserver.views:app run --debug
 
 Background tasks for generating new content can be run with something like
 
-To generate a set of _2_ movie translations, set an OpenAI API key for prompt
-moderation and run:
+To generate a set of _2_ movie translations, run:
  ```shell
 uv run -m jobs.main --type movie --batch_size 2
-```
+``` 
 Resulting plots are stored to the _dev_ bucket `dev_not_that_movie`.
+
+For development purposes a preview mode exists which stores the generated content, along with
+additional statistics, locally:
+```shell
+uv run -m jobs.main --type movie --batch_size 2 --preview
+```
+The output is written to `temp/`.
+
+`preview.txt` contains the original and translated content, language chains used as well as 
+a numeric similarity scores for movie plots.
+
+Optionally, movie image generation moderation results can be stored separately
+with `--moderate`. Moderation results can be used to inspect why an image request
+was rejected, but does require OpenAI credentials through `OPENAI_API_KEY`.
 
 To run with actual image generation instead, enable the staging runtime:
 ```shell
@@ -48,7 +69,9 @@ ENV=stg uv run -m jobs.main --type movie --batch_size 2
 ```
 
 > [!NOTE]  
-> The Google Translate API is rate limited. Each generation request includes multiple sections to translate. Therefore, is better to make several generation calls with moderate `batch_size` over a timeframe than to use a large batch size.
+> The Google Translate API is rate limited. Each generation request translates every line of every section
+> individually through the language chain, resulting in many API calls per movie. Therefore, it is better to make
+> several generation calls with moderate `batch_size` over a timeframe than to use a large batch size.
 
 
 ### Unit tests
