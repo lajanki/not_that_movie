@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from jobs import (
@@ -131,3 +133,29 @@ def test_convert_article_data_schema():
     new_data = expected
     result = utils.convert_article_data_schema(new_data)
     assert result == expected
+
+
+def test_weighted_movie_selection_deduplicates_across_lists(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "weight_config.json").write_text(json.dumps({"us.txt": 1, "uk.txt": 1}))
+    (data / "us.txt").write_text("Shared\nUS\nShared\n")
+    (data / "uk.txt").write_text("Shared\nUK\n")
+    monkeypatch.setattr(utils, "BASE", tmp_path)
+
+    assert set(utils.select_weighted_list_of_movie_names(3)) == {"Shared", "US", "UK"}
+    with pytest.raises(ValueError, match="only 3 unique titles"):
+        utils.select_weighted_list_of_movie_names(4)
+
+
+def test_weighted_movie_selection_excludes_zero_weight_lists(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "weight_config.json").write_text(json.dumps({"enabled.txt": 1, "disabled.txt": 0}))
+    (data / "enabled.txt").write_text("Enabled\n")
+    (data / "disabled.txt").write_text("Disabled\n")
+    monkeypatch.setattr(utils, "BASE", tmp_path)
+
+    assert utils.select_weighted_list_of_movie_names(1) == ["Enabled"]
+    with pytest.raises(ValueError, match="only 1 unique titles"):
+        utils.select_weighted_list_of_movie_names(2)

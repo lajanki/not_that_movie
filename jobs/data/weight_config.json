@@ -1,6 +1,12 @@
 {
-    "best_selling.txt": 28,
-    "2023_box_office_number_ones.txt": 28,
-    "2024_box_office_number_ones.txt": 28,
-    "imdb_250.txt": 16
+    "2022_us_box_office_number_ones.txt": 2,
+    "2023_us_box_office_number_ones.txt": 2,
+    "2024_us_box_office_number_ones.txt": 2,
+    "2025_us_box_office_number_ones.txt": 2,
+    "2026_us_box_office_number_ones.txt": 2,
+    "2024_uk_box_office_number_ones.txt": 2,
+    "2025_uk_box_office_number_ones.txt": 2,
+    "2026_uk_box_office_number_ones.txt": 2,
+    "imdb_250.txt": 1,
+    "us_best_selling.txt": 1
 }
