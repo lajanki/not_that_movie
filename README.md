@@ -69,12 +69,14 @@ The base set of movies to choose for the translations is definied as text files 
  * best selling movies in the USA
  * IMDB top 250 movies
 
-On each translation request, a random subset of movies is selected but more weight is given to the more recent and top selling ones.
+On each translation request, a random subset of movies is selected using the configured source-list weights.
+Selection avoids duplicate article titles within a batch. Movies present in multiple lists
+can still be more likely to be selected, and may be generated again in later batches.
 
 New source lists can be added here, but a weight needs to be defined in [jobs/data/weight_config.json](jobs/data/weight_config.json) in order for it to be considered for
 the rotation.
 
-Movie names need to be in the format they are in the url of the corresponding Wikipedia article, ie. for the 1991 Disney _Beauty and the Beast_ use `Beauty_and_the_Beast_(1991_film)` as in https://en.wikipedia.org/wiki/Beauty_and_the_Beast_(1991_film)
+Movie names need to be in the format they are in the url of the corresponding Wikipedia article, ie. for the 1991 Disney _Beauty and the Beast_ use `Beauty_and_the_Beast_(1991_film)` as in https://en.wikipedia.org/wiki/Beauty_and_the_Beast_(1991_film).
 
 ### Deploy to production
 The webserver is deployed to App Engine. The background content generation tasks are deployed as Cloud Run jobs.

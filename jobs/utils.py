@@ -3,7 +3,6 @@ import logging
 import random
 import re
 
-from collections import Counter
 from googletrans import LANGUAGES
 
 from jobs import BASE
@@ -155,23 +154,33 @@ def select_weighted_list_of_movie_names(batch_size):
 	with open(BASE / "data" / "weight_config.json") as f:
 		weight_config = json.load(f)
 
-	# Generate a weighted list of source files to read and convert the list of (potentially) repeated file
-	# names to a Counter
-	sampled_source_files = random.choices(
-		list(weight_config.keys()),
-		weights=weight_config.values(),
-		k=batch_size
-	)
-	c = Counter(sampled_source_files)
+	if any(weight < 0 for weight in weight_config.values()):
+		raise ValueError("Movie list weights must not be negative")
 
-	source_titles = []
-	# Select movie names from each chosen file according to the count
-	for file in c:
+	source_lists = {}
+	for file, weight in weight_config.items():
+		if weight == 0:
+			continue
 		with open(BASE / "data" / file) as f:
-			titles = [ row.strip() for row in f.readlines() if row.strip() and not row.startswith("#") ]
-			source_titles.extend(random.sample(titles, c[file]))
+			source_lists[file] = list(dict.fromkeys(
+				row.strip() for row in f if row.strip() and not row.lstrip().startswith("#")
+			))
 
-	return source_titles
+	unique_titles = set().union(*source_lists.values())
+	if batch_size > len(unique_titles):
+		raise ValueError(f"Requested {batch_size} movies, but only {len(unique_titles)} unique titles are available")
+
+	selected = []
+	for _ in range(batch_size):
+		available_files = [file for file, titles in source_lists.items() if titles]
+		file = random.choices(available_files, weights=[weight_config[name] for name in available_files], k=1)[0]
+		title = random.choice(source_lists[file])
+		selected.append(title)
+		for titles in source_lists.values():
+			if title in titles:
+				titles.remove(title)
+
+	return selected
 
 def is_mostly_ascii(text, threshold=0.9):
 	"""Check if the text is mostly ascii characters."""
