@@ -10,7 +10,7 @@ dependencies = [
     "googletrans==4.0.2",
     "gunicorn",
     "openai>=2.33.0",
-    "pillow>=12.2.0",
+    "pillow>=13.0.0",
     "pydantic>=2.13.3",
 ]
 
